@@ -9,6 +9,7 @@ import '../models/frame_quality.dart';
 import '../models/liveness_action.dart';
 import '../models/liveness_config.dart';
 import '../models/liveness_result.dart';
+import '../models/liveness_failure.dart';
 import '../ml/human_validator.dart';
 import '../camera/camera_validator.dart';
 import '../security/frame_hasher.dart';
@@ -276,6 +277,7 @@ class LivenessEngine extends ChangeNotifier {
       _setStatus(DetectionStatus.failed);
       onAllActionsCompleted?.call(LivenessResult.failure(
         reason: 'Session timed out',
+        code: LivenessFailureReason.timeout,
         completedActions: List.from(_completed),
         sessionId: _session.sessionId,
       ));

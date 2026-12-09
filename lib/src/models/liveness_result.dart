@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'liveness_action.dart';
+import 'liveness_failure.dart';
 
 /// Result returned when a liveness verification session ends.
 @immutable
@@ -15,6 +16,7 @@ class LivenessResult {
     this.videoReplayScore,
     this.videoReplayDetected = false,
     this.failureReason,
+    this.failureCode,
     this.sessionDurationMs,
     this.sessionId,
     this.faceId,
@@ -46,6 +48,7 @@ class LivenessResult {
   /// Convenience constructor for a failed result.
   const LivenessResult.failure({
     required String reason,
+    LivenessFailureReason code = LivenessFailureReason.unknown,
     List<LivenessAction> completedActions = const [],
     double confidenceScore = 0.0,
     bool spoofDetected = false,
@@ -59,6 +62,7 @@ class LivenessResult {
           spoofDetected: spoofDetected,
           deepfakeDetected: deepfakeDetected,
           failureReason: reason,
+          failureCode: code,
           sessionId: sessionId,
         );
 
@@ -87,6 +91,9 @@ class LivenessResult {
 
   // ── Meta ────────────────────────────────────────────────────────────────
   final String? failureReason;
+
+  /// Stable code for [failureReason] (null on success).
+  final LivenessFailureReason? failureCode;
   final int? sessionDurationMs;
   final String? sessionId;
 
@@ -162,6 +169,7 @@ class LivenessResult {
         videoReplayScore: videoReplayScore ?? this.videoReplayScore,
         videoReplayDetected: videoReplayDetected ?? this.videoReplayDetected,
         failureReason: failureReason,
+        failureCode: failureCode,
         sessionDurationMs: sessionDurationMs,
         sessionId: sessionId,
         faceId: faceId ?? this.faceId,

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'liveness_controller.dart';
 import 'models/liveness_action.dart';
+import 'models/liveness_failure.dart';
 import 'models/liveness_result.dart';
 import 'models/liveness_config.dart';
 import 'models/detection_status.dart';
@@ -12,6 +13,18 @@ import 'ui/face_overlay_painter.dart';
 import 'ui/liveness_instructions_widget.dart';
 import 'ui/status_indicator_widget.dart';
 import 'ui/liveness_step_indicator.dart';
+
+/// Builds the whole liveness screen in place of the default UI.
+///
+/// Called on every [LivenessController] change, including while the camera
+/// starts and after an error. [preview] is the live camera image (it fills
+/// its box like `BoxFit.cover`), or null when the camera is not running
+/// (starting, or [LivenessController.error] is set).
+typedef LivenessViewBuilder = Widget Function(
+  BuildContext context,
+  LivenessController controller,
+  Widget? preview,
+);
 
 /// Top-level widget for face liveness verification.
 ///
@@ -29,6 +42,8 @@ class FlutterFaceLiveness extends StatefulWidget {
     required this.actions,
     required this.onSuccess,
     required this.onFailed,
+    this.onFailure,
+    this.builder,
     this.config = const LivenessConfig(),
     // Deprecated — use config.showDebugOverlay
     this.showDebugInfo = false,
@@ -37,6 +52,15 @@ class FlutterFaceLiveness extends StatefulWidget {
   final List<LivenessAction> actions;
   final void Function(LivenessResult result) onSuccess;
   final void Function(String reason)          onFailed;
+
+  /// Called together with [onFailed], with a stable [LivenessFailureReason].
+  final void Function(LivenessFailure failure)? onFailure;
+
+  /// Custom screen. When set, the default UI (scaffold, oval, status pill,
+  /// steps, instructions, loading and error views) is not shown: the app
+  /// draws everything from the controller state. Not rebuilt with a new
+  /// controller: give the widget a new key to start a fresh session.
+  final LivenessViewBuilder? builder;
   final LivenessConfig config;
 
   @Deprecated('Use LivenessConfig.showDebugOverlay')
@@ -58,7 +82,9 @@ class _FlutterFaceLivenessState extends State<FlutterFaceLiveness>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1600),
-    )..repeat();
+    );
+    // Only the default UI pulses the oval.
+    if (widget.builder == null) _pulseCtrl.repeat();
     _pulseAnim = CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut);
 
     _controller = LivenessController(
@@ -66,6 +92,7 @@ class _FlutterFaceLivenessState extends State<FlutterFaceLiveness>
       config:    widget.config,
       onSuccess: widget.onSuccess,
       onFailed:  widget.onFailed,
+      onFailure: widget.onFailure,
     );
     _controller.initialize();
   }
@@ -81,6 +108,23 @@ class _FlutterFaceLivenessState extends State<FlutterFaceLiveness>
 
   @override
   Widget build(BuildContext context) {
+    final builder = widget.builder;
+    if (builder != null) {
+      return ChangeNotifierProvider<LivenessController>.value(
+        value: _controller,
+        child: Consumer<LivenessController>(
+          builder: (context, ctrl, _) => builder(
+            context,
+            ctrl,
+            ctrl.error == null &&
+                    ctrl.isInitialized &&
+                    ctrl.cameraController != null
+                ? LivenessCameraPreview(controller: ctrl)
+                : null,
+          ),
+        ),
+      );
+    }
     return ChangeNotifierProvider<LivenessController>.value(
       value: _controller,
       child: Consumer<LivenessController>(
@@ -337,19 +381,8 @@ class _FlutterFaceLivenessState extends State<FlutterFaceLiveness>
     );
   }
 
-  Widget _cameraPreview(LivenessController ctrl) {
-    final camCtrl = ctrl.cameraController!;
-    return SizedBox.expand(
-      child: FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: camCtrl.value.previewSize!.height,
-          height: camCtrl.value.previewSize!.width,
-          child: CameraPreview(camCtrl),
-        ),
-      ),
-    );
-  }
+  Widget _cameraPreview(LivenessController ctrl) =>
+      LivenessCameraPreview(controller: ctrl);
 
   Widget _successOverlay() {
     return Positioned.fill(
@@ -499,6 +532,33 @@ class _SecondaryDetectorBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Live front-camera image of a running [LivenessController], filling its
+/// box and cropping the excess (like `BoxFit.cover`). Shown by the default
+/// UI and passed to [FlutterFaceLiveness.builder] as `preview`.
+class LivenessCameraPreview extends StatelessWidget {
+  const LivenessCameraPreview({super.key, required this.controller});
+
+  final LivenessController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final camCtrl = controller.cameraController!;
+    final previewSize = camCtrl.value.previewSize!;
+    return ClipRect(
+      child: SizedBox.expand(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: previewSize.height,
+            height: previewSize.width,
+            child: CameraPreview(camCtrl),
+          ),
+        ),
       ),
     );
   }

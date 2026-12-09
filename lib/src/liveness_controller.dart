@@ -11,6 +11,7 @@ import 'models/face_mesh_data.dart';
 import 'models/liveness_action.dart';
 import 'models/liveness_config.dart';
 import 'models/liveness_result.dart';
+import 'models/liveness_failure.dart';
 import 'models/detection_status.dart';
 import 'models/frame_quality.dart';
 import 'camera/camera_service.dart';
@@ -59,6 +60,7 @@ class LivenessController extends ChangeNotifier {
     required List<LivenessAction> actions,
     required this.onSuccess,
     required this.onFailed,
+    this.onFailure,
     LivenessConfig config = const LivenessConfig(),
   })  : _actions = actions,
         _config  = config {
@@ -72,6 +74,15 @@ class LivenessController extends ChangeNotifier {
   final LivenessConfig _config;
   final void Function(LivenessResult result) onSuccess;
   final void Function(String reason)          onFailed;
+
+  /// Same moment as [onFailed], with a stable [LivenessFailureReason] so the
+  /// app can show its own message.
+  final void Function(LivenessFailure failure)? onFailure;
+
+  void _fail(LivenessFailureReason reason, String message) {
+    onFailed(message);
+    onFailure?.call(LivenessFailure(reason, message));
+  }
 
   final CameraService _cameraService = CameraService();
   late final FaceDetectorService _faceDetector;
@@ -104,6 +115,7 @@ class LivenessController extends ChangeNotifier {
   _IdentityFaceBox?  _bestFrontalDetection;
   double         _bestFrontalScore = double.infinity;
   String?        _error;
+  LivenessErrorCode? _errorCode;
   double?        _faceIdModelDownloadProgress;
   double?        _yoloModelDownloadProgress;
   double?        _scrfdModelDownloadProgress;
@@ -215,6 +227,9 @@ class LivenessController extends ChangeNotifier {
   /// Non-null only when [LivenessConfig.enableFaceMesh] is true and a face is detected.
   double?         get liveMeshDepthScore     => _lastMeshData?.depth3DScore;
   String?         get error           => _error;
+
+  /// Why the camera could not start, as a stable code (null with no [error]).
+  LivenessErrorCode? get errorCode    => _errorCode;
   CameraController? get cameraController => _cameraService.controller;
 
   DetectionStatus get status =>
@@ -235,6 +250,12 @@ class LivenessController extends ChangeNotifier {
   // ── Initialisation ──────────────────────────────────────────────────────
 
   Future<void> initialize() async {
+    // A retry after a camera error starts clean.
+    if (_error != null) {
+      _error = null;
+      _errorCode = null;
+      notifyListeners();
+    }
     try {
       // TFLite anti-spoof model (optional)
       if (_config.enableTFLite) {
@@ -421,6 +442,7 @@ class LivenessController extends ChangeNotifier {
       final camera = await _cameraService.getFrontCamera();
       if (camera == null) {
         _error = 'No front camera available';
+        _errorCode = LivenessErrorCode.noFrontCamera;
         notifyListeners();
         return;
       }
@@ -435,6 +457,7 @@ class LivenessController extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       _error = 'Camera initialization failed: $e';
+      _errorCode = cameraErrorCode(e);
       notifyListeners();
     }
   }
@@ -943,7 +966,8 @@ class LivenessController extends ChangeNotifier {
               // verificationOnly mode: no matching face — fail the session
               debugPrint('[FaceId] Verification failed — face not found  '
                   'bestSim=${match.similarity.toStringAsFixed(3)}');
-              onFailed('Face not recognized — please register first');
+              _fail(LivenessFailureReason.faceNotRecognized,
+                  'Face not recognized — please register first');
               notifyListeners();
               return;
             } else if (match.faceId != null) {
@@ -960,7 +984,8 @@ class LivenessController extends ChangeNotifier {
 
     // Block duplicate registration (registrationOnly mode)
     if (finalResult.faceAlreadyRegistered == true) {
-      onFailed('Face already registered');
+      _fail(LivenessFailureReason.faceAlreadyRegistered,
+          'Face already registered');
       notifyListeners();
       return;
     }
@@ -970,7 +995,8 @@ class LivenessController extends ChangeNotifier {
       final scoreStr = finalResult.videoReplayScore != null
           ? ' (${(finalResult.videoReplayScore! * 100).toStringAsFixed(1)}% real)'
           : '';
-      onFailed('Video replay attack detected$scoreStr');
+      _fail(LivenessFailureReason.videoReplay,
+          'Video replay attack detected$scoreStr');
       notifyListeners();
       return;
     }
@@ -980,7 +1006,7 @@ class LivenessController extends ChangeNotifier {
       final scoreStr = finalResult.tfliteScore != null
           ? ' (${(finalResult.tfliteScore! * 100).toStringAsFixed(1)}% real)'
           : '';
-      onFailed('Deepfake detected$scoreStr');
+      _fail(LivenessFailureReason.deepfake, 'Deepfake detected$scoreStr');
       notifyListeners();
       return;
     }
@@ -1014,7 +1040,10 @@ class LivenessController extends ChangeNotifier {
     if (finalResult.isSuccess) {
       onSuccess(finalResult);
     } else {
-      onFailed(finalResult.failureReason ?? 'Liveness check failed');
+      _fail(
+        finalResult.failureCode ?? LivenessFailureReason.unknown,
+        finalResult.failureReason ?? 'Liveness check failed',
+      );
     }
     notifyListeners();
   }
@@ -1300,3 +1329,19 @@ class LivenessController extends ChangeNotifier {
   }
 }
 
+/// [LivenessErrorCode] for an exception thrown while starting the camera.
+/// `CameraException` codes from the `camera` plugin (iOS and Android) tell a
+/// denied permission apart from other errors.
+@visibleForTesting
+LivenessErrorCode cameraErrorCode(Object error) {
+  if (error is CameraException &&
+      const {
+        'CameraAccessDenied',
+        'CameraAccessDeniedWithoutPrompt',
+        'CameraAccessRestricted',
+        'cameraPermission',
+      }.contains(error.code)) {
+    return LivenessErrorCode.cameraAccessDenied;
+  }
+  return LivenessErrorCode.cameraInitFailed;
+}

@@ -307,6 +307,41 @@ FlutterFaceLiveness(
 
 ---
 
+## Custom UI and localization (vizodev fork)
+
+This fork lets the app draw the whole liveness screen and translate every
+message, while the package keeps running the camera, ML Kit and the
+challenges.
+
+```dart
+FlutterFaceLiveness(
+  actions: const [LivenessAction.blink, LivenessAction.turnRight],
+  onSuccess: (result) => /* ... */,
+  onFailed: (message) => /* English text, unchanged */,
+  // Stable code for the failure (timeout, deepfake, videoReplay, ...).
+  onFailure: (failure) => showMyMessage(failure.reason),
+  // Replaces the default scaffold, oval, pills, steps and loading/error
+  // views. `preview` is the camera image (cover-fit), or null while the
+  // camera starts or after an error.
+  builder: (context, controller, preview) => MyLivenessScreen(
+    status: controller.status,             // DetectionStatus
+    action: controller.currentAction,      // LivenessAction?
+    progress: controller.progress,         // 0..1
+    cameraError: controller.errorCode,     // LivenessErrorCode?
+    retry: controller.initialize,          // after a camera error
+    preview: preview,
+  ),
+)
+```
+
+- `LivenessFailure` / `LivenessFailureReason`: why the session failed, also
+  in `LivenessResult.failureCode`.
+- `LivenessController.errorCode` / `LivenessErrorCode`: why the camera did
+  not start (`noFrontCamera`, `cameraAccessDenied`, `cameraInitFailed`).
+- `LivenessCameraPreview`: the cover-fit camera image used by the default UI.
+- To start a new session after a failure, give `FlutterFaceLiveness` a new
+  key.
+
 ## Face Identity (Face ID)
 
 > **Key guarantee:** A Face ID (`FID-XXXX`) is permanently tied to one physical person's face — across sessions, restarts, days, and lighting changes. Embeddings are stored **encrypted on-device** (XOR stream cipher, per-installation key).

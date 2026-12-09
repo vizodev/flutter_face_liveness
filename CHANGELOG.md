@@ -1,3 +1,14 @@
+## 3.7.1+vizo.1
+
+Fork for apps that draw their own liveness screen (based on 3.7.1).
+
+### New Features
+
+- **`FlutterFaceLiveness.builder`** — draws the whole screen from the `LivenessController` state instead of the default UI; receives the camera image as `preview` (null while the camera starts or after an error). The oval pulse animation only runs for the default UI.
+- **`LivenessCameraPreview`** — the cover-fit camera image, now public.
+- **Failure codes** — `onFailure(LivenessFailure)` alongside `onFailed(String)`, and `LivenessResult.failureCode` (`LivenessFailureReason`: `timeout`, `faceNotRecognized`, `faceAlreadyRegistered`, `videoReplay`, `deepfake`, `unknown`), so apps can show translated messages.
+- **Camera error codes** — `LivenessController.errorCode` (`LivenessErrorCode`: `noFrontCamera`, `cameraAccessDenied`, `cameraInitFailed`). `initialize()` clears a previous error, so it can be used as a retry.
+
 ## 3.7.1
 
 ### Bug Fixes

@@ -23,12 +23,13 @@ library;
 
 // Widget + controller
 export 'src/flutter_face_liveness_widget.dart';
-export 'src/liveness_controller.dart';
+export 'src/liveness_controller.dart' hide cameraErrorCode;
 
 // Models
 export 'src/models/liveness_action.dart';
 export 'src/models/liveness_config.dart';
 export 'src/models/liveness_result.dart';
+export 'src/models/liveness_failure.dart';
 export 'src/models/face_data.dart';
 export 'src/models/face_mesh_data.dart';
 export 'src/models/detection_status.dart';
